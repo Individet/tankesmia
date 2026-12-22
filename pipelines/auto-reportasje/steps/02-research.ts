@@ -5,8 +5,8 @@ import type { Topic } from './01-choose-topic.ts'
 
 export type ResearchResults = Record<string, string>
 
-const MODEL = 'claude-haiku-4-5-20251001'
-const MAX_TOKENS = 5000
+const MODEL = 'claude-haiku-5-5'
+const MAX_TOKENS = 16000
 const POLLING_INTERVAL_MS = 30_000
 const MANIFEST_PATH = path.join('manifest-kondensert.md')
 
@@ -56,6 +56,7 @@ function lagSystemPrompt(
       text: [
         'Du er en research-agent for tenketanken Individet (individet.no).',
         'Du skriver på norsk bokmål.',
+        `Dagens dato er ${new Date().toISOString().split('T')[0]}.`,
         '',
         'VIKTIG: Din jobb er KUN å finne og sitere relevante kilder. Du skal IKKE skrive egne analyser, oppsummeringer eller konklusjoner.',
         '',
@@ -96,6 +97,7 @@ function lagBatchRequests(
     params: {
       model: MODEL,
       max_tokens: MAX_TOKENS,
+      output_config: { effort: 'medium' as const },
       system,
       tools: [
         {
@@ -134,7 +136,10 @@ type ContentBlock = {
  * Modelled after tolkMarkdownFil in isi-rangering/01_search_pipeline.ts.
  */
 function extractTextWithCitations(message: Anthropic.Messages.Message): string {
-  const blocks = message.content as ContentBlock[]
+  // tenkeblokker kan ligge mellom tekstblokkene og skal ikke kutte svaret
+  const blocks = message.content.filter(
+    (b) => b.type !== 'thinking' && b.type !== 'redacted_thinking',
+  ) as ContentBlock[]
 
   // Find the last non-text block (tool use / tool result) so we only
   // process the assistant's final text output, not intermediate tool calls.
@@ -224,13 +229,24 @@ export async function doResearch(topic: Topic): Promise<{
 
   for await (const result of await client.messages.batches.results(batch.id)) {
     rawResults.push(result)
-    if (result.result.type === 'succeeded') {
+    if (
+      result.result.type === 'succeeded' &&
+      result.result.message.stop_reason !== 'refusal'
+    ) {
+      const stopp = result.result.message.stop_reason
+      if (stopp !== 'end_turn') {
+        console.warn(
+          `[02-research] Request ${result.custom_id} er ufullstendig: ${stopp}`,
+        )
+      }
       results[result.custom_id] = extractTextWithCitations(
         result.result.message,
       )
     } else {
       console.warn(
-        `[02-research] Request ${result.custom_id} feilet: ${result.result.type}`,
+        `[02-research] Request ${result.custom_id} feilet: ${
+          result.result.type === 'succeeded' ? 'refusal' : result.result.type
+        }`,
       )
     }
   }

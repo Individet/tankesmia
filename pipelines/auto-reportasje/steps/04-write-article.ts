@@ -30,8 +30,9 @@ export interface Article {
   }
 }
 
-const MODEL = 'claude-opus-4-6'
-const MAX_TOKENS = 10000
+const MODEL = 'claude-opus-5-6'
+// rommer både tenking og artikkel
+const MAX_TOKENS = 64000
 const MANIFEST_PATH = path.join('manifest-kondensert.md')
 
 function lagSystemPrompt(manifest: string): string {
@@ -225,21 +226,28 @@ export async function writeArticle(
     `[04-write-article] Kaller Opus for å skrive artikkel om "${topic.title}"...`,
   )
 
-  const response = await client.messages.create({
-    model: MODEL,
-    max_tokens: MAX_TOKENS,
-    system: systemPrompt,
-    messages: [
-      {
-        role: 'user',
-        content: userContent,
-      },
-    ],
-  })
+  // strømming: påkrevd av SDK-en ved høyt max_tokens
+  const response = await client.beta.messages
+    .stream({
+      model: MODEL,
+      max_tokens: MAX_TOKENS,
+      output_config: { effort: 'medium' },
+      system: systemPrompt,
+      messages: [
+        {
+          role: 'user',
+          content: userContent,
+        },
+      ],
+      // avviser modellen forespørselen, prøver API-et en reservemodell
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+    })
+    .finalMessage()
 
   const rawText = response.content
     .filter((b) => b.type === 'text')
-    .map((b) => (b as Anthropic.Messages.TextBlock).text)
+    .map((b) => (b as Anthropic.Beta.BetaTextBlock).text)
     .join('\n')
 
   const apiMeta = {
@@ -251,6 +259,11 @@ export async function writeArticle(
   console.log(
     `[04-write-article] Opus returnerte ${rawText.length} tegn (${apiMeta.usage.input_tokens} in / ${apiMeta.usage.output_tokens} out, stop: ${apiMeta.stopReason})`,
   )
+
+  // et avkuttet eller avvist svar skal aldri bli en PR
+  if (response.stop_reason !== 'end_turn') {
+    throw new Error(`Opus stoppet med ${response.stop_reason}`)
+  }
 
   // ── Parse frontmatter ─────────────────────────────────────────────────────
   const parsed = matter(rawText)

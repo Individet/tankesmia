@@ -18,7 +18,7 @@ interface HaikuCandidates {
   candidates: Topic[]
 }
 
-const MODEL = 'claude-haiku-4-5-20251001'
+const MODEL = 'claude-haiku-5-5'
 const MAX_ATTEMPTS = 3
 
 const SYSTEM_PROMPT = `Du er en redaktør for tenketanken Individet (individet.no), som formidler ideer om individuell frihet, selvbestemmelse og begrensning av statsmakt.
@@ -63,7 +63,9 @@ async function hentKandidater(
 ): Promise<{ candidates: Topic[]; raw: CandidateAttempt }> {
   const response = await client.messages.create({
     model: MODEL,
-    max_tokens: 1024,
+    // tenkingen teller mot taket
+    max_tokens: 8000,
+    output_config: { effort: 'low' },
     system: SYSTEM_PROMPT,
     messages: [
       {
