@@ -186,6 +186,8 @@ async function findImages(
     if (images.length >= maxImages) break
 
     const filename = result.title.replace(/^File:/, '')
+    // søket gir også PDF, lyd og video, som ikke kan vises som bilde
+    if (!/\.(jpe?g|png|gif|svg|webp)$/i.test(filename)) continue
     const info = await fetchImageInfo(filename)
     if (!info) {
       searchLog.push({
@@ -253,6 +255,37 @@ async function findImages(
   return images
 }
 
+// Wikimedia Commons har sjelden treff på lange norske titler. Spør derfor
+// etter korte søkeord: navn på personer, steder og hendelser.
+async function suggestSearchTerms(
+  client: Anthropic,
+  topic: { title: string; pitch?: string },
+): Promise<string[]> {
+  const response = await client.messages.create({
+    model: 'claude-haiku-5-5',
+    max_tokens: 2000,
+    output_config: { effort: 'low' },
+    messages: [
+      {
+        role: 'user',
+        content: `Gi inntil fire søk til Wikimedia Commons for å finne bilder til en artikkel.
+Tittel: ${topic.title}
+Vinkel: ${topic.pitch ?? '(ingen)'}
+
+Hvert søk skal være kort (ett til tre ord), på engelsk, og gjelde noe konkret: en person, et sted, en bygning eller en hendelse. Skriv hovedpersonen eller hovedmotivet først. Svar kun med søkene, ett per linje.`,
+      },
+    ],
+  })
+  return response.content
+    .filter((b) => b.type === 'text')
+    .map((b) => (b as Anthropic.Messages.TextBlock).text)
+    .join('\n')
+    .split('\n')
+    .map((line) => line.replace(/^[\s\-*\d.)"]+|["\s]+$/g, ''))
+    .filter(Boolean)
+    .slice(0, 4)
+}
+
 export interface ImageSearchResult {
   images: ArticleImages
   searchLog: ImageSearchEntry[]
@@ -261,6 +294,7 @@ export interface ImageSearchResult {
 export async function findArticleImages(topic: {
   slug: string
   title: string
+  pitch?: string
 }): Promise<ImageSearchResult> {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error('ANTHROPIC_API_KEY mangler')
@@ -271,32 +305,37 @@ export async function findArticleImages(topic: {
 
   console.log(`[03-images] Søker etter bilder for "${topic.title}"...`)
 
-  const heroResults = await findImages(
-    client,
-    topic.title,
-    'hero',
-    1,
-    searchLog,
-  )
+  const terms = [...(await suggestSearchTerms(client, topic)), topic.title]
+  console.log(`[03-images] Søkeord: ${terms.join(' | ')}`)
 
-  let hero: ImageMeta
-  if (heroResults.length > 0) {
-    hero = heroResults[0]
-    console.log(`[03-images] Hero-bilde funnet: ${hero.url}`)
-  } else {
+  let hero: ImageMeta | undefined
+  const inlineImages: ImageMeta[] = []
+  const seen = new Set<string>()
+
+  for (const term of terms) {
+    if (hero && inlineImages.length >= MAX_INLINE_IMAGES) break
+    // ett bilde utover det vi trenger, i tilfelle det allerede er brukt
+    const found = await findImages(client, term, 'hero', 2, searchLog)
+    for (const image of found) {
+      if (seen.has(image.url)) continue
+      seen.add(image.url)
+      if (!hero) {
+        hero = { ...image, id: 'hero' }
+        console.log(`[03-images] Hero-bilde funnet: ${hero.url}`)
+      } else if (inlineImages.length < MAX_INLINE_IMAGES) {
+        const id = `${topic.slug}-${inlineImages.length + 1}`
+        inlineImages.push({ ...image, id })
+      }
+    }
+  }
+
+  if (!hero) {
     console.warn(
       `[03-images] Ingen hero-bilde funnet for "${topic.title}", bruker placeholder`,
     )
     hero = createFallbackImages(topic.title).hero
   }
 
-  const inlineImages = await findImages(
-    client,
-    topic.slug.replace(/-/g, ' '),
-    topic.slug,
-    MAX_INLINE_IMAGES,
-    searchLog,
-  )
   console.log(`[03-images] Fant ${inlineImages.length} inline-bilder`)
   console.log(
     `[03-images] Bildesøk-logg: ${searchLog.filter((e) => e.accepted).length} akseptert, ${searchLog.filter((e) => !e.accepted).length} avvist`,

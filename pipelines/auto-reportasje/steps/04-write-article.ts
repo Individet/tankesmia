@@ -278,9 +278,14 @@ export async function writeArticle(
     return fallback
   }
 
+  // YAML tolker en dato uten anførselstegn som et Date-objekt
+  function isoDato(value: unknown): unknown {
+    return value instanceof Date ? value.toISOString().slice(0, 10) : value
+  }
+
   const frontmatter: ArticleFrontmatter = {
     title: resolveField('title', fm.title, topic.title),
-    date: resolveField('date', fm.date, today),
+    date: resolveField('date', isoDato(fm.date), today),
     slug: resolveField('slug', fm.slug, topic.slug),
     description: resolveField('description', fm.description, topic.pitch ?? topic.title),
     tags: Array.isArray(fm.tags) ? fm.tags.map(String) : [],
