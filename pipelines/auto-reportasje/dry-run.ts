@@ -36,7 +36,7 @@ async function runDryRun(): Promise<void> {
       'content-type': 'application/json',
     },
     body: {
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-haiku-5-5',
       max_tokens: 1024,
       system:
         'Du er en redaktør for tenketanken Individet (individet.no), som formidler ideer om individuell frihet...',
@@ -63,7 +63,7 @@ async function runDryRun(): Promise<void> {
   const batchRequests = subTopics.map((sub) => ({
     custom_id: `${topic.slug}_${sub}`,
     params: {
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-haiku-5-5',
       max_tokens: 1024,
       tools: [{ type: 'web_search_20250305', name: 'web_search' }],
       messages: [
@@ -120,8 +120,8 @@ async function runDryRun(): Promise<void> {
       'content-type': 'application/json',
     },
     body: {
-      model: 'claude-opus-4-6',
-      max_tokens: 4000,
+      model: 'claude-opus-5-6',
+      max_tokens: 64000,
       system: '[SYSTEM PROMPT — se 04-write-article.ts for fullstendig tekst]',
       messages: [
         {

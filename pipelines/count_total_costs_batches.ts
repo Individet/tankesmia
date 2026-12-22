@@ -22,6 +22,19 @@ const PRICING: Record<
     cacheWrite: number
   }
 > = {
+  'claude-opus-5-6': {
+    input: 4.0,
+    output: 20.0,
+    cacheRead: 0.2,
+    cacheWrite: 5.0,
+  },
+  // gjelder prompter til og med 100K tokens; lengre prompter koster 5x
+  'claude-haiku-5-5': {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+    cacheWrite: 0.125,
+  },
   'claude-opus-4-6': {
     input: 5.0,
     output: 25.0,
